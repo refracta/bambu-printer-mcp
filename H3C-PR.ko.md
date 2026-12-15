@@ -8,8 +8,8 @@
 
 - H3C(`N10`, 일련번호 접두사 `32X`)를 설정·검색·슬라이싱·LAN 출력에 추가했습니다. P3C의 상태 조회 전용 처리와 H2C의 기존 출력 경로는 유지했습니다.
 - Studio가 만든 H3C 슬라이스에서 선택한 플레이트의 압출기, 논리 노즐 그룹, 필라멘트 순서를 읽습니다. 출력 직전과 업로드 직후에 새 MQTT 보고로 랙 보정, 노즐 장착·직경·유량, 필라멘트 결합과 온도를 다시 확인합니다.
-- AMS-3H의 로컬 슬롯 0~8을 출력용 트레이 28~36에 연결했습니다. 필라멘트 조회·추천, 자동 매칭, 진행률에서 같은 번호를 사용합니다.
-- `get_printer_status`에서 노즐별 사용 시간·교환 횟수·마모 보고값과 구역별 온습도·건조 상태를 볼 수 있습니다. 기존 `set_ams_drying`, `reread_ams_rfid`, `set_ams_slot`에 AMS-3H 경로를 추가했습니다.
+- AMS-3H의 로컬 슬롯 0~8을 출력용 트레이 28~36에 연결했습니다. 필라멘트 조회·추천, 자동 매칭, 진행률에서 같은 번호를 사용합니다. 노즐 교체 직후 트레이 보고가 늦으면 압출기의 현재 공급 슬롯을 우선합니다.
+- `get_printer_status`에서 노즐별 사용 시간·교환 횟수·마모 보고값과 구역별 온습도·건조 상태를 볼 수 있습니다. 기존 `set_ams_drying`, `reread_ams_rfid`, `set_ams_slot`에 AMS-3H 경로를 추가했습니다. 건조 정지는 업로드가 끝나기 전에 전송할 수 있고 대기 중인 시작 요청을 취소합니다.
 - 카메라 스냅샷과 스트리밍을 지원합니다. FFmpeg가 RTSPS 입력에서 `tls_verify` 옵션을 지원하지 않는다고 명시할 때만 한 번 재시도합니다. 투명 릴레이를 통한 FTPS에는 프린터 주소를 고정하는 선택 설정을 추가했습니다.
 
 ## 실제 장비에서 확인한 결과
@@ -25,9 +25,14 @@
 | 파일·카메라 | 별도 테스트 파일 업로드·목록 조회·다운로드 후 SHA-256 일치 및 삭제 확인. RTSPS 스냅샷과 연속 프레임 확인 |
 | AMS-3H 건조 | MCP에서 45°C로 설정해 37.0 → 39.2°C 상승 확인. 약 55초 뒤 MCP로 정지하고 38.7°C로 하강 확인 |
 
+### 두 색상 시편의 슬라이서 미리보기와 출력 타임랩스
+
+<img width="240" alt="흰색 바탕에 검정 십자를 올린 PLA 시편의 슬라이서 미리보기" src="https://github.com/user-attachments/assets/7cd71a0b-4e22-4896-b54e-5f3016ea8a8f" />
+
+https://github.com/user-attachments/assets/a44805ee-ed16-4424-8140-159def81bd80
+
 <details>
 <summary>플레이트 헤더, 실제 슬롯 매핑과 노즐 교환 기록</summary>
-
 
 이 시편의 플레이트 헤더에는 `filament_map = 1,1`, `physical_extruder_map = 0`, `filament_nozzle_map = 1,0`이 기록됐습니다. 실제 출력에 사용한 두 노즐은 아래와 같습니다.
 
@@ -66,18 +71,18 @@ H3C의 `zone_info`에서 구역 0은 두 칸짜리 건조 구역, 구역 1은 �
 npm ci
 npm run build
 node --test tests/h3c-printer-state.test.mjs tests/safety/h3c-print-file.test.mjs tests/ams-3h.test.mjs
-node --test --test-name-pattern='H3C' tests/safety-dispatch.test.mjs
+node --test --test-name-pattern='H3C' tests/safety-dispatch.test.mjs tests/counterpart.test.mjs tests/filament-inventory.test.mjs
 ```
 
-- `npm test`에서 1,763건이 통과했고 70건은 건너뛰었습니다. 실패는 없었습니다.
+- `npm test`에서 1,766건이 통과했고 70건은 건너뛰었습니다. 실패는 없었습니다.
 - `node --test tests/behavior.test.mjs`에서 148건이 통과했고 6건은 건너뛰었습니다. 실패는 없었습니다. 일부 테스트는 별도 CAD 런타임, 운영체제 또는 설치된 프로필이 필요합니다.
-- TypeScript와 문서 사이트 빌드를 확인했습니다. RFID 재읽기와 수동 슬롯 등록, 일시정지·재개·취소는 모의 전송으로 검증했습니다.
+- TypeScript와 문서 사이트 빌드를 확인했습니다. 최종 파일 검사기로 실기 출력에 사용한 3MF도 다시 검증했습니다. RFID 재읽기와 수동 슬롯 등록, 일시정지·재개·취소는 모의 전송으로 검증했습니다.
 
 ## 지원 범위와 참고 자료
 
-H3C에 AMS-3H를 직접 연결하고 같은 직경·유량의 노즐을 사용하는 LAN 출력 구성을 지원합니다. 혼합 직경·유량, TPU285, 외부 스풀, AMS-B, 네이티브 플러그인 출력은 이 경로에서 지원하지 않습니다. H2C의 기존 건조 명령은 이번에 실기 검증하지 않았습니다.
+H3C에 AMS-3H를 직접 연결하고 같은 직경·유량의 노즐을 사용하는 LAN 출력 구성을 지원합니다. 혼합 직경·유량, TPU285, 외부 스풀, AMS-B, 네이티브 플러그인과 브리지 출력은 이 경로에서 지원하지 않습니다. H2C의 기존 건조 명령은 이번에 실기 검증하지 않았습니다.
 
-- [Bambu Studio의 AMS-3H 트레이 매핑](https://github.com/bambulab/BambuStudio/blob/211e4497b37cabce91e8cc64bf078f20ea7ec844/src/slic3r/GUI/DeviceCore/DevFilaSystem.cpp#L945)과 [노즐 상태 해석](https://github.com/bambulab/BambuStudio/blob/211e4497b37cabce91e8cc64bf078f20ea7ec844/src/slic3r/GUI/DeviceCore/DevNozzleSystem.cpp#L1148-L1235)을 참조했습니다.
+- [Bambu Studio의 AMS-3H 트레이 매핑](https://github.com/bambulab/BambuStudio/blob/211e4497b37cabce91e8cc64bf078f20ea7ec844/src/slic3r/GUI/DeviceCore/DevFilaSystem.cpp#L945-L946)과 [노즐 상태 해석](https://github.com/bambulab/BambuStudio/blob/211e4497b37cabce91e8cc64bf078f20ea7ec844/src/slic3r/GUI/DeviceCore/DevNozzleSystem.cpp#L1148-L1235)을 참조했습니다.
 - [건조 구역 판별](https://github.com/bambulab/BambuStudio/blob/211e4497b37cabce91e8cc64bf078f20ea7ec844/src/slic3r/GUI/DeviceCore/DevFilaSystem.h#L220-L243)과 [건조 시작·정지 명령](https://github.com/bambulab/BambuStudio/blob/211e4497b37cabce91e8cc64bf078f20ea7ec844/src/slic3r/GUI/DeviceCore/DevDryer.cpp#L260-L305)은 Studio 소스를 기준으로 삼았습니다. 건조 명령 형식은 [Bambuddy의 구현](https://github.com/maziggy/bambuddy/blob/b7d894b57c0a373f66dc0de49680865b02b3aae5/backend/app/services/bambu_mqtt.py#L7365-L7396)과도 대조했습니다.
 
 추가로 확인하고 싶은 장비 보고나 재현 조건이 있다면 알려 주세요. 제가 사용하는 H3C에서 확인해 보겠습니다. 감사합니다.
